@@ -61,6 +61,9 @@ KEYPOINT_CONFIDENCE = 0.5
 DEPTH_OUTLIER = 0.45
 SMOOTHING = 0.3
 LOG_PERIOD = 2.0
+# Seguimiento vertical de la persona con la camara
+HEAD_TILT_LIMITS = (math.radians(-30), math.radians(0))
+HEAD_TRACKING_GAIN = 0.5
 
 # Indices de los 17 puntos del esqueleto COCO utilizados por YOLOv8-Pose.
 NOSE, L_EYE, R_EYE, L_EAR, R_EAR = 0, 1, 2, 3, 4
@@ -477,12 +480,12 @@ def run(args):
     teleop = TeleopProvider(robot=stretch)
     arm_stowed = StateController(stretch, {
         "arm_out": 0.0,
-        "lift_up": 0.0,
+        "lift_up": 0.6,
         "wrist_pitch_up": 0.0,
         "wrist_roll_counterclockwise": 0.0,
         "wrist_yaw_counterclockwise": 0.0,
         "head_pan_counterclockwise": 0.0,
-        "head_tilt_up": math.radians(-25),
+        "head_tilt_up": math.radians(0),
     })
 
     webcam = None
@@ -549,6 +552,21 @@ def run(args):
                 quality = detection_quality(confidence)
                 draw_skeleton(display, keypoints, valid, metrics, display_scale)
                 status = ("PERSONA DETECTADA", (0, 200, 0))
+                    # Seguimiento vertical de la persona con la cabeza del Stretch
+                if webcam is None:
+                    cx = (box[0] + box[2]) / 2
+                    cy = (box[1] + box[3]) / 2
+                    # Error angular entre el centro de la imagen y la persona
+                    vertical, _ = HEAD_CAMERA.pixel_to_object_angles((cx, cy))
+                    # Posicion actual de inclinacion de la cabeza
+                    current_tilt = stretch.get_status()["head"]["head_tilt"]["pos"]
+                    # Ajustar inclinacion para centrar a la persona
+                    arm_stowed.desired_state["head_tilt_up"] = float(
+                        np.clip(
+                            current_tilt - HEAD_TRACKING_GAIN * math.radians(vertical),
+                            *HEAD_TILT_LIMITS
+                        )
+                    )
             else:
                 metric_filter.update({})
                 status = ("SIN DETECCION SUFICIENTE", (160, 160, 160))
